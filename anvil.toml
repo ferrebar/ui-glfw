@@ -1,0 +1,11 @@
+[package]
+name = "ui_glfw"
+version = "0.1.0"
+ferron = ">=0.11.0-alpha.5"
+license = "MIT"
+ffi = true
+
+[dependencies]
+glfw = { path = "../../libs/glfw" }
+ui = { path = "../ui" }
+draw = { path = "../draw" }

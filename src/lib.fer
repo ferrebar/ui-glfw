@@ -1,0 +1,177 @@
+// Convert GLFW screen coordinates once. ui.view consumes framebuffer pixels.
+use glfw.window.{Event, Window}
+use glfw.input.{Key, Action, Mods, MouseButton}
+use ui.edit
+use ui.view
+use ui.Pointer
+use draw.Rect
+
+/// The viewport is in framebuffer pixels. A scale override is in physical pixels per UI unit.
+pub struct Metrics {
+  pub viewport: Rect,
+  pub scale: f32,
+  pub rx: f32,
+  pub ry: f32,
+}
+
+fn fl(n: Int) -> f32 {
+  return n.to_f64().to_f32()
+}
+
+impl Metrics {
+  pub fn new(w: Int, h: Int, pw: Int, ph: Int, scale: f32) -> Metrics {
+    let rx = fl(pw.max(1)) / fl(w.max(1))
+    let ry = fl(ph.max(1)) / fl(h.max(1))
+    let dpi = if scale.is_finite() && scale>0.0f32 {
+      scale
+    } else {
+      rx
+    }
+    return Metrics { viewport: Rect.new(0.0f32, 0.0f32, fl(pw.max(0)), fl(ph.max(0))), rx: rx, ry: ry, scale: dpi }
+  }
+  pub fn window(window: Window, scale: f32) -> Metrics {
+    let (w, h) = window.size()
+    let (pw, ph) = window.framebuffer_size()
+    return Metrics.new(w, h, pw, ph, scale)
+  }
+  pub fn screen(self, pixels: Rect) -> Rect {
+    return Rect.new(pixels.x / self.rx, pixels.y / self.ry, pixels.w / self.rx, pixels.h / self.ry)
+  }
+}
+
+pub fn key_of(key: Key, mods: Mods) -> Option[edit.Key] {
+  let extend = mods.contains(Mods.SHIFT)
+  if key==Key.TAB {
+    return Some(if extend {
+      edit.Key.Previous
+    } else {
+      edit.Key.Next
+    })
+  }
+  if key==Key.ENTER || key==Key.KP_ENTER || key==Key.SPACE {
+    return Some(edit.Key.Activate)
+  }
+  if key==Key.LEFT {
+    return Some(edit.Key.Left(extend))
+  }
+  if key==Key.RIGHT {
+    return Some(edit.Key.Right(extend))
+  }
+  if key==Key.HOME {
+    return Some(edit.Key.Home(extend))
+  }
+  if key==Key.END {
+    return Some(edit.Key.End(extend))
+  }
+  if key==Key.BACKSPACE {
+    return Some(edit.Key.Backspace)
+  }
+  if key==Key.DELETE {
+    return Some(edit.Key.Delete)
+  }
+  if key==Key.A && mods.contains(Mods.CONTROL) {
+    return Some(edit.Key.SelectAll)
+  }
+  return None
+}
+
+/// Keep the position at each event instead of using the last position in a batch.
+pub struct Input {
+  x: f64,
+  y: f64,
+}
+
+impl Input {
+  pub fn new(x: f64, y: f64) -> Input {
+    return Input { x: x, y: y }
+  }
+  pub fn window(window: Window) -> Input {
+    let (x, y) = window.cursor_pos()
+    return Input.new(x, y)
+  }
+  pub fn position(self, m: Metrics) -> Tuple[f32, f32] {
+    return (self.x.to_f32() * m.rx, self.y.to_f32() * m.ry)
+  }
+  pub fn translate(mut self, event: Event, m: Metrics) -> Option[view.Event] {
+    let (x, y) = self.position(m)
+    match event {
+      Event.CursorMoved(a, b) => {
+        self.x = a
+        self.y = b
+        let (u, v) = self.position(m)
+        return Some(view.Event.Pointer(Pointer.Move, u, v))
+      }
+      Event.MouseInput(button, action, _) if button==MouseButton.LEFT => {
+        let transition = if action==Action.Release {
+          Pointer.Up
+        } else {
+          Pointer.Down
+        }
+        return Some(view.Event.Pointer(transition, x, y))
+      }
+      Event.Scroll(_, amount) => return Some(view.Event.Wheel(x, y, -amount.to_f32() * 32.0f32))
+      Event.Text(text) => return Some(view.Event.Text(text))
+      Event.KeyInput(key, _, action, mods) => {
+        if key==Key.ESCAPE && action==Action.Press {
+          return Some(view.Event.Escape)
+        }
+        if let Some(k) = key_of(key, mods) {
+          if action==Action.Release {
+            return Some(view.Event.Release(k))
+          }
+          return Some(view.Event.Press(k))
+        }
+      }
+      _ => {
+      }
+    }
+    return None
+  }
+}
+
+#[test("two windows use independent DPI and event coordinates across a resize")]
+fn scales() -> Unit {
+  var a = Input.new(2.0, 3.0)
+  var b = Input.new(4.0, 5.0)
+  let small = Metrics.new(200, 100, 300, 150, 1.5f32)
+  let large = Metrics.new(200, 100, 400, 200, 0.0f32)
+  let down = Event.MouseInput(MouseButton.LEFT, Action.Press, Mods.NONE)
+  expect.equal(a.translate(down, small), Some(view.Event.Pointer(Pointer.Down, 3.0f32, 4.5f32)))
+  expect.equal(b.translate(down, large), Some(view.Event.Pointer(Pointer.Down, 8.0f32, 10.0f32)))
+  let _ = a.translate(Event.CursorMoved(8.0, 7.0), small)
+  expect.equal(a.translate(down, large), Some(view.Event.Pointer(Pointer.Down, 16.0f32, 14.0f32)))
+  expect.equal(b.position(small), (6.0f32, 7.5f32))
+  expect.equal(large.screen(large.viewport), Rect.new(0.0f32, 0.0f32, 200.0f32, 100.0f32))
+  expect.equal(large.scale, 2.0f32)
+}
+
+#[test("keyboard traversal respects modifiers and preserves release")]
+fn keys() -> Unit {
+  var input = Input.new(0.0, 0.0)
+  let m = Metrics.new(1, 1, 1, 1, 1.0f32)
+  expect.equal(key_of(Key.TAB, Mods.SHIFT), Some(edit.Key.Previous))
+  expect.equal(
+    input.translate(Event.KeyInput(Key.LEFT, 0, Action.Release, Mods.SHIFT), m),
+    Some(view.Event.Release(edit.Key.Left(true)))
+  )
+  expect.equal(input.translate(Event.Text("е́"), m), Some(view.Event.Text("е́")))
+  expect.equal(input.translate(Event.CloseRequested, m), None)
+}
+
+extern "C" {
+  fn glfwGetWindowAttrib(window: usize, attrib: i32) -> i32
+}
+
+/// Query GLFW_FOCUSED before processing a batch. Cancel captures on loss.
+pub fn focused(window: Window) -> Bool {
+  return glfwGetWindowAttrib(window.address(), 0x00020001i32)!=0i32
+}
+
+#[test("wheel distance stays logical across changes of monitor scale")]
+fn wheel() -> Unit {
+  var input = Input.new(0.0, 0.0)
+  for scale in [1.0f32, 1.5f32, 2.0f32] {
+    let m = Metrics.new(100, 100, 200, 200, scale)
+    expect.equal(input.translate(Event.Scroll(0.0, 1.0), m), Some(view.Event.Wheel(0.0f32, 0.0f32, -32.0f32)))
+  }
+}
