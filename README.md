@@ -1,5 +1,7 @@
 # ui_glfw
 
+[ferrebar/ui-glfw](https://pkg.ferron-lang.dev/@ferrebar/ui-glfw) · `anvil add ferrebar/ui-glfw`
+
 Translate a GLFW event stream into events for a Ferrebar `ui.view.Surface`.
 This adapter depends on `glfw`, `ui` and `draw`. Games can use the Vulkan
 painter independently and can replace this adapter for other window systems.

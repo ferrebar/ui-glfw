@@ -1,11 +1,15 @@
 [package]
-name = "ui_glfw"
+name = "ui-glfw"
 version = "0.1.0"
 ferron = ">=0.11.0-alpha.5"
 license = "MIT"
+description = "Translate GLFW input and window coordinates into Ferrebar UI events."
+repository = "https://github.com/ferrebar/ui-glfw"
+keywords = ["ui", "glfw", "input"]
+include = ["src", "README.md", "LICENSE"]
 ffi = true
 
 [dependencies]
-glfw = { path = "../../libs/glfw" }
-ui = { path = "../ui" }
-draw = { path = "../draw" }
+glfw = { package = "ferron-lang/glfw", version = "^0.1.2" }
+ui = { package = "ferrebar/ui", version = "^0.1.0" }
+draw = { package = "ferrebar/draw", version = "^0.1.0" }
